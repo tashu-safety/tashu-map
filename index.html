@@ -183,7 +183,7 @@ select{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;backgr
         <p style="margin:0;color:#3d4a48;font-size:14px">방치 타슈 제보마다 가장 가까운 거치대까지의 거리를 함께 보여줍니다. 거치대에서 먼 곳에 방치가 몰린다면, 단속보다 거치대 추가 배치가 먼저 필요하다는 근거가 됩니다.</p>
       </div>
       <div class="note" id="roadInfo">자전거도로 데이터를 불러오는 중이에요.</div>
-      <div class="note">자전거도로는 OpenStreetMap의 실제 데이터입니다. 사고잦은지점·거치대·제보는 시연을 위한 샘플 데이터이며 실제 위치·통계와 다릅니다. 내가 올린 제보는 이 기기에만 저장됩니다.</div>
+      <div class="note">자전거도로는 국토지리정보원 국가기본도의 실제 데이터입니다. 사고잦은지점·거치대·제보는 시연을 위한 샘플 데이터이며 실제 위치·통계와 다릅니다. 내가 올린 제보는 이 기기에만 저장됩니다.</div>
       <button class="btn sec" id="reset" style="width:100%">내가 올린 제보 지우기</button>
     </section>
   </main>
@@ -222,7 +222,8 @@ out tags geom;`;
 const ROAD_STYLE={
   excl:{color:'#1f6feb',weight:4,label:'자전거 전용도로'},
   shared:{color:'#38a3ff',weight:3,dashArray:'7 5',label:'자전거·보행자 겸용도로'},
-  lane:{color:'#0a9d94',weight:3,label:'차도 위 자전거 전용차로·우선도로'}
+  lane:{color:'#0a9d94',weight:3,label:'자전거 전용차로'},
+  prio:{color:'#0a9d94',weight:3,dashArray:'2 5',label:'자전거 우선도로'}
 };
 function classify(t){
   const h=t.highway||'';
@@ -319,13 +320,15 @@ const shown={road:1,bike:1,acc:1,stn:1,route:1};
 
 const roadStat=document.getElementById('roadStat'),roadInfo=document.getElementById('roadInfo');
 function drawRoads(d){
-  layers.route.clearLayers();const km={excl:0,shared:0,lane:0};
+  layers.route.clearLayers();const km={excl:0,shared:0,lane:0,prio:0};
   for(const r of d.roads){const st=ROAD_STYLE[r.t]||ROAD_STYLE.lane;
     L.polyline(r.c,{color:st.color,weight:st.weight,dashArray:st.dashArray||null,opacity:.85}).bindTooltip((r.n?r.n+' · ':'')+st.label,{sticky:true}).addTo(layers.route);
-    for(let i=1;i<r.c.length;i++)km[r.t]+=dist(r.c[i-1],r.c[i])/1000;}
+    for(let i=1;i<r.c.length;i++)km[r.t in km?r.t:'lane']+=dist(r.c[i-1],r.c[i])/1000;}
   const f=x=>x.toFixed(1);
-  roadStat.textContent='자전거도로: OpenStreetMap 실제 데이터 · 제보·통계는 샘플';
-  roadInfo.innerHTML=`지도에 표시된 대전 자전거도로 (OpenStreetMap, ${esc(d.updated)} 기준)<br><b>전용도로 ${f(km.excl)}km · 겸용도로 ${f(km.shared)}km · 전용차로·우선도로 ${f(km.lane)}km</b><br>대전시 공식 자전거도로 노선과는 일부 다를 수 있습니다.`;
+  const off=d.source!=='OpenStreetMap';
+  roadStat.textContent=(off?'자전거도로: 국토지리정보원 공식 데이터':'자전거도로: OpenStreetMap 데이터')+' · 제보·통계는 샘플';
+  const tot=km.excl+km.shared+km.lane+km.prio,extra=km.lane+km.prio>0.05?` · 전용차로·우선도로 ${f(km.lane+km.prio)}km`:'';
+  roadInfo.innerHTML=`지도에 표시된 대전 자전거도로 총 <b>${f(tot)}km</b><br>전용도로 ${f(km.excl)}km · 자전거·보행자 겸용도로 ${f(km.shared)}km${extra}<br><span style="opacity:.8">출처: ${esc(d.source)} (${esc(d.updated)} 기준)</span>`;
 }
 const RKEY='tashuMap.roads.v1';
 async function loadRoads(){
