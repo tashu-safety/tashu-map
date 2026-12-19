@@ -179,11 +179,11 @@ select{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;backgr
         <p style="margin:0;color:#3d4a48;font-size:14px">타슈 이용은 빠르게 늘었지만 대전 자전거도로 대부분은 보행자 겸용이고, 파손 구간과 무단 방치된 타슈가 라이더와 보행자 모두를 위협합니다. 기존 신고 창구는 신고가 어디에 몰리는지 한눈에 보여주지 않아, 정비 예산을 어디부터 써야 할지 알기 어렵습니다.</p>
       </div>
       <div class="card">
-        <h4>방치 타슈와 거치대</h4>
-        <p style="margin:0;color:#3d4a48;font-size:14px">방치 타슈 제보마다 가장 가까운 거치대까지의 거리를 함께 보여줍니다. 거치대에서 먼 곳에 방치가 몰린다면, 단속보다 거치대 추가 배치가 먼저 필요하다는 근거가 됩니다.</p>
+        <h4>방치 타슈와 대여소</h4>
+        <p style="margin:0;color:#3d4a48;font-size:14px">방치 타슈 제보마다 가장 가까운 타슈 대여소와 거리를 함께 보여줍니다. 대여소에서 먼 곳에 방치가 몰린다면, 단속보다 대여소 추가 배치가 먼저 필요하다는 근거가 됩니다.</p>
       </div>
       <div class="note" id="roadInfo">자전거도로 데이터를 불러오는 중이에요.</div>
-      <div class="note">자전거도로(국토지리정보원 국가기본도)와 자전거 사고다발지역(한국도로교통공단, 2012~2024년 대전 117곳)은 실제 데이터입니다. 거치대·제보는 시연을 위한 샘플 데이터이며 실제 위치·통계와 다릅니다. 내가 올린 제보는 이 기기에만 저장됩니다.</div>
+      <div class="note">자전거도로(국토지리정보원 국가기본도)와 자전거 사고다발지역(한국도로교통공단, 2012~2024년 대전 117곳)은 실제 데이터입니다. 타슈 대여소(전국자전거대여소표준데이터, 262곳·2020년 11월 기준)도 실제 데이터입니다. 제보는 시연을 위한 샘플 데이터이며 실제 위치·통계와 다릅니다. 내가 올린 제보는 이 기기에만 저장됩니다.</div>
       <button class="btn sec" id="reset" style="width:100%">내가 올린 제보 지우기</button>
     </section>
   </main>
@@ -244,8 +244,7 @@ const LANDMARKS = [
 ];
 const landmark=p=>nearest(p,LANDMARKS,l=>[l[1],l[2]]).item[0];
 let ACCIDENTS = [], ACC_META = {};
-const STATIONS = LANDMARKS.flatMap(([,la,ln],i)=>[[la+.0012,ln+.0010],[la-.0009,ln+.0016]].slice(0,i%3===0?1:2))
-  .map((at,i)=>({id:i+1,name:'타슈 거치대 '+(i+1),at}));
+let STATIONS = [], STN_META = {};
 const OFF=[[0,0],[.00012,.00008],[-.0001,.00011],[.00006,-.00013],[-.00012,-.00006],[.00014,-.00002],[-.00004,.00015],[.00009,.00013]];
 let sid=0;
 const C=(types,la,ln,dates,memos=[])=>dates.map((d,i)=>({id:'s'+(++sid),type:types[i%types.length],lat:la+OFF[i%8][0],lng:ln+OFF[i%8][1],date:d,memo:memos[i]||'',sample:true}));
@@ -294,9 +293,9 @@ function cluster(reports){
     c.n=c.items.length;c.ok=c.n>=2;c.place=landmark(c.at)+' 부근';
     const ar=nearest(c.at,ACCIDENTS.filter(x=>x.recent),x=>x.at);c.acc=ar.d<=150?ar.item:null;
     const ao=nearest(c.at,ACCIDENTS,x=>x.at);c.accOld=!c.acc&&ao.d<=150?ao.item:null;
-    const s=nearest(c.at,STATIONS,x=>x.at);c.stn=s.item;c.stnD=Math.round(s.d);
+    const s=nearest(c.at,STATIONS,x=>x.at);c.stn=s.item;c.stnD=s.item?Math.round(s.d):null;
     const hit=c.acc||c.accOld;if(hit){const m=/^(.+?)\((.+)\)$/.exec(hit.name);c.place=m?`${m[2]} (${m[1]})`:hit.name}
-    c.score=c.kind==='road'?c.n+(c.acc?3:c.accOld?1:0):c.n+(c.stnD>150?2:0);
+    c.score=c.kind==='road'?c.n+(c.acc?3:c.accOld?1:0):c.n+(c.stnD!=null&&c.stnD>150?2:0);
   }
   return cs;
 }
@@ -314,7 +313,7 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,att
 document.querySelector('.leaflet-top.leaflet-right').style.marginTop='48px';
 
 const layers={route:L.layerGroup(),acc:L.layerGroup(),stn:L.layerGroup(),road:L.layerGroup(),bike:L.layerGroup()};
-const LAYER_INFO=[['road','도로 위험 제보','#ff6b2c'],['bike','방치 타슈','#7b4fd6'],['acc','자전거 사고다발지역','#d62828'],['stn','타슈 거치대','#1d7a4a'],['route','자전거도로','#1f6feb']];
+const LAYER_INFO=[['road','도로 위험 제보','#ff6b2c'],['bike','방치 타슈','#7b4fd6'],['acc','자전거 사고다발지역','#d62828'],['stn','타슈 대여소','#1d7a4a'],['route','자전거도로','#1f6feb']];
 const shown={road:1,bike:1,acc:1,stn:1,route:1};
 
 const roadStat=document.getElementById('roadStat'),roadInfo=document.getElementById('roadInfo');
@@ -353,9 +352,10 @@ function drawAcc(){
        <div style="margin-top:4px;color:#5d6b69;font-size:12px">반경 150m 안의 제보 구간은 우선순위 ${a.recent?'+3':'+1'}점<br>출처: ${esc(ACC_META.source||'')}</div></div>`).addTo(layers.acc);
   }
 }
-for(const s of STATIONS){
-  L.marker(s.at,{icon:L.divIcon({className:'',html:'<div class="stn">P</div>',iconSize:[22,22],iconAnchor:[11,11]})})
-   .bindPopup(`<div class="pp"><h3>${esc(s.name)}</h3><span class="tag" style="background:#dcf1e5;color:#1d7a4a">지정 거치대</span></div>`).addTo(layers.stn);
+function drawStn(){
+  layers.stn.clearLayers();const ic=L.divIcon({className:'',html:'<div class="stn">P</div>',iconSize:[22,22],iconAnchor:[11,11]});
+  for(const s of STATIONS)L.marker(s.at,{icon:ic})
+   .bindPopup(`<div class="pp"><h3>${esc(s.name)}</h3><span class="tag" style="background:#dcf1e5;color:#1d7a4a">타슈 대여소</span><div style="margin-top:6px">거치대 ${s.racks}개<br><span style="color:#5d6b69">${esc(s.addr)}</span></div><div style="margin-top:4px;color:#5d6b69;font-size:12px">출처: ${esc(STN_META.source||'')} (${esc(STN_META.updated||'')} 기준)</div></div>`).addTo(layers.stn);
 }
 let clusterMarkers=[];
 function popupHtml(c){
@@ -366,7 +366,7 @@ function popupHtml(c){
   return `<div class="pp"><h3>${esc(c.place)}</h3>
     <span class="tag ${c.ok?'ok':'wait'}">${c.ok?'확정':'검토 중'}</span>${c.kind==='bike'?'<span class="tag pur">방치 타슈</span>':''}${c.acc||c.accOld?`<span class="tag acc">사고다발지역</span>`:''}
     <div style="margin-top:6px">${t} · 제보 <b>${c.n}건</b><br><span style="color:#5d6b69">${esc(types)}</span>
-    ${c.kind==='bike'?`<br>가장 가까운 거치대까지 <b>${c.stnD}m</b>`:''}
+    ${c.kind==='bike'&&c.stn?`<br>가장 가까운 대여소 <b>${esc(c.stn.name)}</b>까지 <b>${c.stnD}m</b>`:''}
     ${c.acc||c.accOld?`<br><span style="color:#b91c1c">${esc((c.acc||c.accOld).name)} 사고다발지역과 겹침</span>`:''}</div>
     ${memos?`<ul>${memos}</ul>`:''}${photos?`<div class="thumbs">${photos}</div>`:''}</div>`;
 }
@@ -386,6 +386,7 @@ function applyLayers(){for(const k in layers){shown[k]?layers[k].addTo(map):map.
 document.getElementById('chips').innerHTML=LAYER_INFO.map(([k,l,c])=>`<button class="chip" data-k="${k}"><i style="background:${c}"></i>${l}</button>`).join('');
 document.getElementById('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k;shown[k]=!shown[k];b.classList.toggle('off',!shown[k]);applyLayers()});
 drawReports();applyLayers();loadRoads();
+fetch('data/stations.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(d=>{if(!d)return;STN_META=d;STATIONS=d.stations;drawStn();drawReports();applyLayers()}).catch(()=>{});
 fetch('data/accidents.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(d=>{if(!d)return;ACC_META=d;
   ACCIDENTS=d.spots.map(x=>({...x,recent:Math.max(...x.years)>=2020}));drawAcc();drawReports();applyLayers()}).catch(()=>{});
 
@@ -456,15 +457,15 @@ function renderRank(){
   const m=monthSel.value,rs=all().filter(r=>m==='all'||r.date.startsWith(m));
   const cs=cluster(rs).filter(c=>c.kind===seg).sort((a,b)=>b.score-a.score||b.n-a.n);
   const ok=cs.filter(c=>c.ok).length,total=cs.reduce((s,c)=>s+c.n,0);
-  const third=seg==='road'?['사고다발지역 겹침',cs.filter(c=>c.acc||c.accOld).length]:['거치대 150m 밖',cs.filter(c=>c.stnD>150).length];
+  const third=seg==='road'?['사고다발지역 겹침',cs.filter(c=>c.acc||c.accOld).length]:['대여소 150m 밖',cs.filter(c=>c.stnD!=null&&c.stnD>150).length];
   document.getElementById('stat').innerHTML=`<div><b>${total}</b><small>제보 수</small></div><div><b>${ok}</b><small>확정 구간</small></div><div><b>${third[1]}</b><small>${third[0]}</small></div>`;
   document.getElementById('formula').innerHTML=seg==='road'
     ?'<b>점수 = 제보 수 + 자전거 사고다발지역(150m 이내) 가산점</b><br>최근 5년 지정 +3점, 2019년 이전 지정 +1점. 시민이 느끼는 위험과 실제 사고가 겹치는 곳부터 정비합니다.'
-    :'<b>점수 = 제보 수 + 거치대에서 150m 넘게 떨어짐 2점</b><br>거치대에서 먼 곳에 방치가 몰리면 거치대 추가 배치를 우선 검토합니다.';
+    :'<b>점수 = 제보 수 + 타슈 대여소에서 150m 넘게 떨어짐 2점</b><br>대여소에서 먼 곳에 방치가 몰리면 대여소 추가 배치를 우선 검토합니다.';
   const pal=seg==='road'?ROAD:BIKE;
   document.getElementById('rankList').innerHTML=cs.length?cs.map((c,i)=>`<div class="rank" data-i="${i}">
     <div class="no" style="background:${i<3?pal[4-i]:'#9aa6a3'}">${i+1}</div>
-    <div class="body"><b>${esc(c.place)}</b><small>제보 ${c.n}건 · ${c.ok?'확정':'검토 중'}${seg==='road'?(c.acc||c.accOld?' · '+esc((c.acc||c.accOld).name):''):' · 거치대까지 '+c.stnD+'m'}</small></div>
+    <div class="body"><b>${esc(c.place)}</b><small>제보 ${c.n}건 · ${c.ok?'확정':'검토 중'}${seg==='road'?(c.acc||c.accOld?' · '+esc((c.acc||c.accOld).name):''):(c.stn?' · '+esc(c.stn.name)+'까지 '+c.stnD+'m':'')}</small></div>
     <div class="sc"><b style="color:${pal[3]}">${c.score}</b><small>점</small></div></div>`).join(''):'<div class="note">이 기간에는 제보가 없어요.</div>';
   document.getElementById('rankList').onclick=e=>{const el=e.target.closest('.rank');if(!el)return;const c=cs[+el.dataset.i];
     shown[c.kind]=1;document.querySelector(`.chip[data-k="${c.kind}"]`).classList.remove('off');applyLayers();go('map');map.setView(c.at,17);
