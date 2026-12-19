@@ -102,6 +102,7 @@ select{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;backgr
 .stn{width:22px;height:22px;border-radius:6px;background:#1d7a4a;color:#fff;font-size:12px;font-weight:800;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .acc-ic{width:26px;height:26px;transform:rotate(45deg);background:#d62828;border:2px solid #fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.3);display:grid;place-items:center}
 .acc-ic b{transform:rotate(-45deg);color:#fff;font-size:13px}
+.locbtn{width:34px;height:34px;display:grid!important;place-items:center;background:#fff;color:#333;cursor:pointer;margin-top:8px!important}.locbtn.on{color:#2563eb}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -119,7 +120,7 @@ select{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;backgr
     <div class="legend">
       <div class="row"><span class="bar" style="background:linear-gradient(90deg,#ffd166,#ff6b2c,#b3261e)"></span>도로 위험 제보 적음→많음</div>
       <div class="row"><span class="bar" style="background:linear-gradient(90deg,#d6c6f7,#7b4fd6,#3f1d8c)"></span>방치 타슈 적음→많음</div>
-      <div class="row"><span style="display:inline-block;width:22px;border-top:4px solid #1f6feb"></span>전용도로 <span style="display:inline-block;width:22px;border-top:3px dashed #38a3ff;margin-left:6px"></span>겸용도로 <span style="display:inline-block;width:22px;border-top:3px solid #0a9d94;margin-left:6px"></span>전용차로</div>
+      <div class="row"><span style="display:inline-block;width:22px;border-top:4px solid #1f6feb"></span>전용도로 <span style="display:inline-block;width:22px;border-top:3px solid #6cb8ff;margin-left:6px"></span>겸용도로 <span style="display:inline-block;width:22px;border-top:3px solid #0a9d94;margin-left:6px"></span>전용차로</div>
       <div class="row" style="color:#5d6b69">점선 원 = 제보 1건(검토 중)</div>
     </div>
     <div class="sample" id="roadStat">자전거도로 불러오는 중…</div>
@@ -221,9 +222,9 @@ area["name"="대전광역시"]["admin_level"="4"]->.a;
 out tags geom;`;
 const ROAD_STYLE={
   excl:{color:'#1f6feb',weight:4,label:'자전거 전용도로'},
-  shared:{color:'#38a3ff',weight:3,dashArray:'7 5',label:'자전거·보행자 겸용도로'},
+  shared:{color:'#6cb8ff',weight:2.5,label:'자전거·보행자 겸용도로'},
   lane:{color:'#0a9d94',weight:3,label:'자전거 전용차로'},
-  prio:{color:'#0a9d94',weight:3,dashArray:'2 5',label:'자전거 우선도로'}
+  prio:{color:'#0a9d94',weight:2.5,label:'자전거 우선도로'}
 };
 function classify(t){
   const h=t.highway||'';
@@ -309,6 +310,30 @@ const fmtD=d=>{const [y,m,dd]=d.split('-');return `${+m}월 ${+dd}일`};
 const DJ=L.latLngBounds([36.18,127.24],[36.51,127.57]);
 const map=L.map('map',{zoomControl:false,attributionControl:true,preferCanvas:true,minZoom:11,maxBounds:DJ.pad(.3)}).setView([36.3450,127.3900],12);
 L.control.zoom({position:'topright'}).addTo(map);
+const RND=L.canvas({padding:.4,tolerance:8});
+/* ---------- 내 위치 ---------- */
+let me=null,meAcc=null,watchId=null,lastPos=null,follow=false;
+const LocCtl=L.Control.extend({options:{position:'topright'},onAdd(){
+  const b=L.DomUtil.create('a','leaflet-bar locbtn');b.href='#';b.title='내 위치';b.setAttribute('role','button');b.setAttribute('aria-label','내 위치 보기');
+  b.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
+  L.DomEvent.disableClickPropagation(b);L.DomEvent.on(b,'click',e=>{L.DomEvent.preventDefault(e);locate()});this.btn=b;return b}});
+const locCtl=new LocCtl().addTo(map);
+function showMe(p){
+  const ll=[p.coords.latitude,p.coords.longitude];lastPos=ll;
+  if(!me){meAcc=L.circle(ll,{renderer:RND,radius:p.coords.accuracy,color:'#2563eb',weight:1,opacity:.4,fillColor:'#2563eb',fillOpacity:.1,interactive:false}).addTo(map);
+    me=L.circleMarker(ll,{renderer:RND,radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).bindTooltip('내 위치',{direction:'top'}).addTo(map)}
+  else{me.setLatLng(ll);meAcc.setLatLng(ll).setRadius(p.coords.accuracy)}
+  if(follow){map.setView(ll,Math.max(map.getZoom(),16));follow=false}
+}
+function locate(){
+  if(!navigator.geolocation){toast('이 기기에서는 위치를 확인할 수 없어요.');return}
+  follow=true;locCtl.btn.classList.add('on');
+  if(lastPos){map.setView(lastPos,Math.max(map.getZoom(),16));follow=false}else toast('내 위치를 찾는 중…');
+  if(watchId==null)watchId=navigator.geolocation.watchPosition(showMe,err=>{
+    locCtl.btn.classList.remove('on');navigator.geolocation.clearWatch(watchId);watchId=null;
+    toast(err.code===1?'위치 권한이 꺼져 있어요. 브라우저 설정에서 위치를 허용해 주세요.':'위치를 가져오지 못했어요. 잠시 후 다시 눌러 주세요.')},
+    {enableHighAccuracy:true,maximumAge:5000,timeout:15000});
+}
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
 document.querySelector('.leaflet-top.leaflet-right').style.marginTop='48px';
 
@@ -319,9 +344,11 @@ const shown={road:1,bike:1,acc:1,stn:1,route:1};
 const roadStat=document.getElementById('roadStat'),roadInfo=document.getElementById('roadInfo');
 function drawRoads(d){
   layers.route.clearLayers();const km={excl:0,shared:0,lane:0,prio:0};
-  for(const r of d.roads){const st=ROAD_STYLE[r.t]||ROAD_STYLE.lane;
-    L.polyline(r.c,{color:st.color,weight:st.weight,dashArray:st.dashArray||null,opacity:.85}).bindTooltip((r.n?r.n+' · ':'')+st.label,{sticky:true}).addTo(layers.route);
-    for(let i=1;i<r.c.length;i++)km[r.t in km?r.t:'lane']+=dist(r.c[i-1],r.c[i])/1000;}
+  const groups={};
+  for(const r of d.roads){const t=r.t in km?r.t:'lane';(groups[t]=groups[t]||[]).push(r.c);
+    for(let i=1;i<r.c.length;i++)km[t]+=dist(r.c[i-1],r.c[i])/1000;}
+  for(const t of ['shared','lane','prio','excl'])if(groups[t]){const st=ROAD_STYLE[t];
+    L.polyline(groups[t],{renderer:RND,color:st.color,weight:st.weight,opacity:.9,smoothFactor:1.5,interactive:false}).addTo(layers.route)}
   const f=x=>x.toFixed(1);
   const off=d.source!=='OpenStreetMap';
   roadStat.textContent=(off?'자전거도로: 국토지리정보원 공식 데이터':'자전거도로: OpenStreetMap 데이터')+' · 제보·통계는 샘플';
@@ -344,18 +371,17 @@ async function loadRoads(){
 function drawAcc(){
   layers.acc.clearLayers();
   for(const a of ACCIDENTS){
-    const c=a.recent?'#d62828':'#e88a8a',sz=a.recent?24:16;
-    if(a.recent)L.circle(a.at,{radius:150,color:'#d62828',weight:1,dashArray:'4 4',fillOpacity:.04,interactive:false}).addTo(layers.acc);
-    L.marker(a.at,{icon:L.divIcon({className:'',html:`<div class="acc-ic" style="width:${sz}px;height:${sz}px;background:${c}"><b>${a.recent?'!':''}</b></div>`,iconSize:[sz,sz],iconAnchor:[sz/2,sz/2]}),zIndexOffset:a.recent?500:0})
-     .bindPopup(`<div class="pp"><h3>${esc(a.name)}</h3><span class="tag acc">자전거 사고다발지역</span>${a.recent?'':'<span class="tag wait">2019년 이전</span>'}
+    if(a.recent)L.circle(a.at,{renderer:RND,radius:150,color:'#d62828',weight:1,opacity:.5,fillOpacity:.05,interactive:false}).addTo(layers.acc);
+    L.circleMarker(a.at,{renderer:RND,radius:a.recent?8:5,color:'#fff',weight:2,fillColor:a.recent?'#d62828':'#e88a8a',fillOpacity:1})
+     .bindPopup(()=>`<div class="pp"><h3>${esc(a.name)}</h3><span class="tag acc">자전거 사고다발지역</span>${a.recent?'':'<span class="tag wait">2019년 이전</span>'}
        <div style="margin-top:6px">지정 연도: <b>${a.years.join(', ')}</b><br>사고 ${a.acc}건 · 사상자 ${a.cas}명${a.dead?` (사망 ${a.dead}명)`:''}${a.serious?` · 중상 ${a.serious}명`:''}</div>
        <div style="margin-top:4px;color:#5d6b69;font-size:12px">반경 150m 안의 제보 구간은 우선순위 ${a.recent?'+3':'+1'}점<br>출처: ${esc(ACC_META.source||'')}</div></div>`).addTo(layers.acc);
   }
 }
 function drawStn(){
-  layers.stn.clearLayers();const ic=L.divIcon({className:'',html:'<div class="stn">P</div>',iconSize:[22,22],iconAnchor:[11,11]});
-  for(const s of STATIONS)L.marker(s.at,{icon:ic})
-   .bindPopup(`<div class="pp"><h3>${esc(s.name)}</h3><span class="tag" style="background:#dcf1e5;color:#1d7a4a">타슈 대여소</span><div style="margin-top:6px">거치대 ${s.racks}개<br><span style="color:#5d6b69">${esc(s.addr)}</span></div><div style="margin-top:4px;color:#5d6b69;font-size:12px">출처: ${esc(STN_META.source||'')} (${esc(STN_META.updated||'')} 기준)</div></div>`).addTo(layers.stn);
+  layers.stn.clearLayers();
+  for(const s of STATIONS)L.circleMarker(s.at,{renderer:RND,radius:5,color:'#fff',weight:1.5,fillColor:'#1d7a4a',fillOpacity:1})
+   .bindPopup(()=>`<div class="pp"><h3>${esc(s.name)}</h3><span class="tag" style="background:#dcf1e5;color:#1d7a4a">타슈 대여소</span><div style="margin-top:6px">거치대 ${s.racks}개<br><span style="color:#5d6b69">${esc(s.addr)}</span></div><div style="margin-top:4px;color:#5d6b69;font-size:12px">출처: ${esc(STN_META.source||'')} (${esc(STN_META.updated||'')} 기준)</div></div>`).addTo(layers.stn);
 }
 let clusterMarkers=[];
 function popupHtml(c){
@@ -374,8 +400,8 @@ function drawReports(){
   layers.road.clearLayers();layers.bike.clearLayers();clusterMarkers=[];
   for(const c of cluster(all())){
     const g=layers[c.kind],color=col(c);
-    L.circle(c.at,{radius:25+c.n*12,stroke:false,fillColor:color,fillOpacity:Math.min(.12+c.n*.05,.4),interactive:false}).addTo(g);
-    const m=L.circleMarker(c.at,{radius:Math.min(8+c.n*2,18),color:c.ok?'#fff':color,weight:c.ok?2.5:2,dashArray:c.ok?null:'3 3',fillColor:color,fillOpacity:c.ok?.95:.45})
+    L.circle(c.at,{renderer:RND,radius:25+c.n*12,stroke:false,fillColor:color,fillOpacity:Math.min(.12+c.n*.05,.4),interactive:false}).addTo(g);
+    const m=L.circleMarker(c.at,{renderer:RND,radius:Math.min(8+c.n*2,18),color:c.ok?'#fff':color,weight:c.ok?2.5:2,dashArray:c.ok?null:'3 3',fillColor:color,fillOpacity:c.ok?.95:.45})
       .bindPopup(popupHtml(c)).addTo(g);
     if(c.n>1)m.bindTooltip(String(c.n),{permanent:true,direction:'center',className:'cnt'});
     clusterMarkers.push({c,m});
