@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>타슈 안전지도</title>
+<meta name="theme-color" content="#0f3d3e">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+:root{--brand:#0f3d3e;--brand2:#165c5d;--accent:#ff6b2c;--purple:#7b4fd6;--bg:#f4f6f5;--card:#fff;--ink:#17201f;--sub:#5d6b69;--line:#e1e6e4;--nav:64px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 Pretendard,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;max-width:560px;margin:0 auto;background:var(--bg);box-shadow:0 0 0 1px var(--line)}
+header{background:var(--brand);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px;z-index:5}
+header .logo{width:30px;height:30px;border-radius:9px;background:var(--accent);display:grid;place-items:center;font-weight:800;font-size:15px}
+header h1{font-size:18px;margin:0;font-weight:800;letter-spacing:-.3px}
+header small{display:block;font-size:11.5px;opacity:.75;font-weight:500}
+main{position:relative;flex:1;min-height:0}
+#map{position:absolute;inset:0;z-index:1}
+.view{position:absolute;inset:0;overflow-y:auto;background:var(--bg);z-index:3;padding:16px 16px 24px;display:none}
+.view.on{display:block}
+nav{height:calc(var(--nav) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border-top:1px solid var(--line);z-index:5}
+nav button{border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11.5px;color:var(--sub);font-weight:600;cursor:pointer}
+nav button svg{width:23px;height:23px}
+nav button.on{color:var(--brand)}
+nav button.report{color:#fff}
+nav button.report span.ic{background:var(--accent);border-radius:14px;width:44px;height:32px;display:grid;place-items:center}
+nav button.report.on span.ic{background:#e2551a}
+nav button.report b{color:var(--accent)}
+/* map overlays */
+.chips{position:absolute;top:10px;left:10px;right:10px;z-index:2;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 11px;font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;box-shadow:0 1px 4px rgba(0,0,0,.08);cursor:pointer}
+.chip i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.chip.off{opacity:.45}
+.legend{position:absolute;left:10px;bottom:14px;z-index:2;background:rgba(255,255,255,.95);border-radius:12px;padding:8px 10px;font-size:11.5px;box-shadow:0 1px 6px rgba(0,0,0,.12);line-height:1.6}
+.legend .row{display:flex;align-items:center;gap:6px}
+.legend .bar{width:80px;height:8px;border-radius:4px}
+.sample{position:absolute;right:10px;bottom:14px;z-index:2;background:rgba(15,61,62,.9);color:#fff;font-size:11px;border-radius:8px;padding:4px 8px}
+.pickbar{position:absolute;top:52px;left:10px;right:10px;z-index:4;background:var(--accent);color:#fff;border-radius:12px;padding:10px 12px;font-weight:700;display:none;align-items:center;justify-content:space-between;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+.pickbar.on{display:flex}
+.pickbar button{background:#fff;color:var(--accent);border:0;border-radius:8px;padding:5px 10px;font-weight:700}
+/* popups */
+.leaflet-popup-content{margin:12px 14px;font-family:Pretendard,sans-serif;font-size:13.5px;line-height:1.5;min-width:200px}
+.pp h3{margin:0 0 4px;font-size:15px}
+.tag{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 7px;margin-right:4px}
+.tag.ok{background:#ffe3d6;color:#c2410c}
+.tag.wait{background:#eef1f0;color:var(--sub);border:1px dashed #b8c2bf}
+.tag.acc{background:#fde2e2;color:#b91c1c}
+.tag.pur{background:#ece4fb;color:var(--purple)}
+.pp ul{margin:6px 0 0;padding-left:16px;color:var(--sub);font-size:12.5px}
+.pp .thumbs{display:flex;gap:4px;margin-top:6px}
+.pp .thumbs img{width:52px;height:52px;object-fit:cover;border-radius:6px}
+/* cards */
+h2{font-size:20px;margin:4px 0 4px;letter-spacing:-.3px}
+.lead{color:var(--sub);margin:0 0 14px;font-size:14px}
+.card{background:var(--card);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.card h4{margin:0 0 8px;font-size:14px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.opt{border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:10px;text-align:left;cursor:pointer;min-height:44px}
+.opt b{display:block;font-size:14px}
+.opt span{font-size:12px;color:var(--sub)}
+.opt.on{border-color:var(--accent);background:#fff4ee}
+.opt.on.pur{border-color:var(--purple);background:#f5f0fe}
+.row2{display:flex;gap:8px}
+.btn{border:0;border-radius:12px;padding:12px 14px;font-weight:700;cursor:pointer;min-height:46px}
+.btn.pri{background:var(--accent);color:#fff;width:100%;font-size:16px}
+.btn.pri:disabled{background:#f3b79c}
+.btn.sec{background:#eef2f1;color:var(--brand);flex:1}
+.locinfo{font-size:13px;color:var(--sub);margin-top:8px}
+.locinfo.ok{color:var(--brand);font-weight:600}
+.photo{border:1.5px dashed #c5cecb;border-radius:12px;padding:14px;text-align:center;color:var(--sub);cursor:pointer;display:block}
+.photo img{max-width:100%;max-height:180px;border-radius:10px;display:block;margin:0 auto}
+textarea{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px;font-size:16px;resize:vertical;min-height:70px}
+.need{font-size:11px;color:var(--accent);font-weight:700;margin-left:4px}
+.seg{display:flex;background:#e6ebe9;border-radius:12px;padding:3px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:none;padding:9px;border-radius:9px;font-weight:700;color:var(--sub);cursor:pointer}
+.seg button.on{background:#fff;color:var(--brand);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+select{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff;font-size:15px}
+.rank{display:flex;gap:12px;align-items:center;background:#fff;border-radius:14px;padding:12px;margin-bottom:8px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.rank .no{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:800;color:#fff;flex:none}
+.rank .body{flex:1;min-width:0}
+.rank .body b{display:block;font-size:14.5px}
+.rank .body small{color:var(--sub);font-size:12.5px}
+.rank .sc{text-align:right;flex:none}
+.rank .sc b{font-size:20px;display:block;line-height:1}
+.rank .sc small{font-size:11px;color:var(--sub)}
+.stat{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.stat div{background:#fff;border-radius:14px;padding:10px;text-align:center}
+.stat b{display:block;font-size:22px;color:var(--brand)}
+.stat small{font-size:11.5px;color:var(--sub)}
+.note{font-size:12.5px;color:var(--sub);background:#eef2f1;border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.flow{counter-reset:s;list-style:none;padding:0;margin:0}
+.flow li{counter-increment:s;position:relative;padding:0 0 12px 38px}
+.flow li::before{content:counter(s);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:var(--brand);color:#fff;font-weight:800;display:grid;place-items:center;font-size:13px}
+.flow b{display:block}
+.flow span{color:var(--sub);font-size:13.5px}
+.toast{position:fixed;left:50%;bottom:calc(var(--nav) + 20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-weight:600;z-index:50;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90%;text-align:center}
+.toast.on{opacity:1}
+.stn{width:22px;height:22px;border-radius:6px;background:#1d7a4a;color:#fff;font-size:12px;font-weight:800;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.acc-ic{width:26px;height:26px;transform:rotate(45deg);background:#d62828;border:2px solid #fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.3);display:grid;place-items:center}
+.acc-ic b{transform:rotate(-45deg);color:#fff;font-size:13px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="logo">T</div>
+    <div><h1>타슈 안전지도</h1><small>시민이 함께 찾는 자전거길 위험구간</small></div>
+  </header>
+
+  <main>
+    <div id="map"></div>
+    <div class="chips" id="chips"></div>
+    <div class="pickbar" id="pickbar"><span>지도를 눌러 위치를 선택하세요</span><button id="pickCancel">취소</button></div>
+    <div class="legend">
+      <div class="row"><span class="bar" style="background:linear-gradient(90deg,#ffd166,#ff6b2c,#b3261e)"></span>도로 위험 제보 적음→많음</div>
+      <div class="row"><span class="bar" style="background:linear-gradient(90deg,#d6c6f7,#7b4fd6,#3f1d8c)"></span>방치 타슈 적음→많음</div>
+      <div class="row" style="color:#5d6b69">점선 원 = 제보 1건(검토 중)</div>
+    </div>
+    <div class="sample">샘플 데이터 · 시연용</div>
+
+    <!-- 제보 -->
+    <section class="view" id="v-report">
+      <h2>위험구간 제보하기</h2>
+      <p class="lead">사진 한 장이면 끝. 같은 곳에 제보가 쌓일수록 지도 색이 진해지고, 정비 우선순위가 올라갑니다.</p>
+      <div class="card">
+        <h4>1. 무엇을 봤나요?<span class="need">필수</span></h4>
+        <div class="opts" id="typeOpts"></div>
+      </div>
+      <div class="card">
+        <h4>2. 어디인가요?<span class="need">필수</span></h4>
+        <div class="row2">
+          <button class="btn sec" id="btnPick" type="button">지도에서 선택</button>
+          <button class="btn sec" id="btnGps" type="button">현재 위치</button>
+        </div>
+        <div class="locinfo" id="locInfo">아직 위치를 선택하지 않았어요.</div>
+      </div>
+      <div class="card">
+        <h4>3. 사진을 올려주세요<span class="need">필수 · 허위 제보 방지</span></h4>
+        <label class="photo" id="photoBox"><input type="file" id="photo" accept="image/*" capture="environment" hidden><span id="photoTxt">눌러서 촬영 또는 사진 선택</span></label>
+      </div>
+      <div class="card">
+        <h4>4. 한 줄 설명 (선택)</h4>
+        <textarea id="memo" placeholder="예: 교차로 진입부 단차 때문에 핸들이 흔들려요"></textarea>
+      </div>
+      <button class="btn pri" id="submit" disabled>제보 올리기</button>
+    </section>
+
+    <!-- 우선순위 -->
+    <section class="view" id="v-rank">
+      <h2>정비 우선순위</h2>
+      <p class="lead">시민 제보와 사고잦은지점 통계를 교차 검증해 순위를 매깁니다.</p>
+      <div class="seg" id="seg"><button class="on" data-k="road">도로 정비</button><button data-k="bike">방치 타슈</button></div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><label for="month" style="font-weight:700;font-size:14px">집계 기간</label><select id="month"></select></div>
+      <div class="stat" id="stat"></div>
+      <div class="note" id="formula"></div>
+      <div id="rankList"></div>
+    </section>
+
+    <!-- 소개 -->
+    <section class="view" id="v-about">
+      <h2>이렇게 작동해요</h2>
+      <p class="lead">제2회 SINGULARITY 모빙랩 · 3조 산출물</p>
+      <div class="card">
+        <ol class="flow">
+          <li><b>시민이 제보</b><span>파손 구간이나 방치된 타슈를 사진과 위치로 올립니다.</span></li>
+          <li><b>지도에 누적</b><span>반경 40m 안의 제보는 한 구간으로 묶이고, 쌓일수록 색이 진해집니다. 2건 이상이면 '확정'.</span></li>
+          <li><b>통계와 교차 검증</b><span>사고잦은지점(교차로) 150m 안에 있는 구간은 가산점을 받습니다.</span></li>
+          <li><b>월 단위 우선순위</b><span>매달 집계해 가장 위험한 교차로부터 도류화·볼라드·보도턱 낮춤 등 보호형 자전거도로로 단계적으로 전환합니다.</span></li>
+        </ol>
+      </div>
+      <div class="card">
+        <h4>왜 만들었나요?</h4>
+        <p style="margin:0;color:#3d4a48;font-size:14px">타슈 이용은 빠르게 늘었지만 대전 자전거도로 대부분은 보행자 겸용이고, 파손 구간과 무단 방치된 타슈가 라이더와 보행자 모두를 위협합니다. 기존 신고 창구는 신고가 어디에 몰리는지 한눈에 보여주지 않아, 정비 예산을 어디부터 써야 할지 알기 어렵습니다.</p>
+      </div>
+      <div class="card">
+        <h4>방치 타슈와 거치대</h4>
+        <p style="margin:0;color:#3d4a48;font-size:14px">방치 타슈 제보마다 가장 가까운 거치대까지의 거리를 함께 보여줍니다. 거치대에서 먼 곳에 방치가 몰린다면, 단속보다 거치대 추가 배치가 먼저 필요하다는 근거가 됩니다.</p>
+      </div>
+      <div class="note">지도 위 자전거도로·사고잦은지점·거치대·제보는 모두 시연을 위한 샘플 데이터이며 실제 위치·통계와 다릅니다. 내가 올린 제보는 이 기기에만 저장됩니다.</div>
+      <button class="btn sec" id="reset" style="width:100%">내가 올린 제보 지우기</button>
+    </section>
+  </main>
+
+  <nav id="nav">
+    <button class="on" data-v="map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>지도</button>
+    <button class="report" data-v="report"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><b>제보</b></button>
+    <button data-v="rank"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 20V10M12 20V4M18 20v-7"/></svg>우선순위</button>
+    <button data-v="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>소개</button>
+  </nav>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+/* ---------- 샘플 데이터 (시연용) ---------- */
+const ROUTES = [
+  {name:'대덕대로 자전거도로', pts:[[36.3420,127.3800],[36.3480,127.3795],[36.3524,127.3792],[36.3570,127.3787],[36.3625,127.3781]]},
+  {name:'둔산대로 자전거도로', pts:[[36.3532,127.3680],[36.3528,127.3740],[36.3525,127.3800],[36.3523,127.3860],[36.3520,127.3925]]},
+  {name:'시청로 자전거도로', pts:[[36.3440,127.3851],[36.3500,127.3849],[36.3523,127.3848],[36.3565,127.3845]]},
+  {name:'갑천변 자전거길', pts:[[36.3665,127.3700],[36.3652,127.3760],[36.3632,127.3820],[36.3602,127.3880],[36.3572,127.3935]]}
+];
+const ACCIDENTS = [
+  {name:'둔산 교차로 A', at:[36.3524,127.3793], n:9},
+  {name:'시청 앞 교차로 B', at:[36.3523,127.3849], n:6},
+  {name:'대덕대로 남측 교차로 C', at:[36.3480,127.3796], n:4},
+  {name:'갑천변 진입부 D', at:[36.3602,127.3880], n:3}
+];
+const STATIONS = [
+  [36.3510,127.3778],[36.3536,127.3812],[36.3500,127.3862],[36.3556,127.3852],
+  [36.3470,127.3812],[36.3592,127.3792],[36.3546,127.3742],[36.3622,127.3862]
+].map((at,i)=>({id:i+1,name:'타슈 거치대 '+(i+1),at}));
+const LANDMARKS = [
+  ['대전시청',36.3504,127.3845],['정부대전청사',36.3594,127.3786],['타임월드',36.3519,127.3784],
+  ['갑천변',36.3640,127.3800],['둔산동 상가',36.3540,127.3765],['샘머리공원',36.3555,127.3880],['탄방역',36.3478,127.3840]
+];
+const TYPES = {
+  pothole:{label:'노면 파손',desc:'갈라짐·포트홀',kind:'road'},
+  step:{label:'단차·보도턱',desc:'높은 턱·경사로',kind:'road'},
+  block:{label:'통행 장애물',desc:'시설물·적치물',kind:'road'},
+  bike:{label:'방치 타슈',desc:'거치대 밖 무단 방치',kind:'bike'}
+};
+const S = (t,lat,lng,d,memo='')=>({id:'s'+Math.random().toString(36).slice(2,8),type:t,lat,lng,date:d,memo,sample:true});
+const SAMPLE = [
+  S('pothole',36.35252,127.37945,'2026-11-04','교차로 진입부 균열'),S('step',36.35228,127.37918,'2026-11-12','보도턱이 높아 핸들이 꺾임'),
+  S('pothole',36.35261,127.37908,'2026-11-21'),S('pothole',36.35236,127.37952,'2026-12-02','비 온 뒤 물웅덩이'),
+  S('step',36.35244,127.37931,'2026-12-09'),S('pothole',36.35219,127.37939,'2026-12-14'),
+  S('step',36.35238,127.38478,'2026-11-08','횡단도 연결부 단차'),S('pothole',36.35215,127.38502,'2026-11-27'),
+  S('block',36.35252,127.38466,'2026-12-11','공사 안내판이 도로를 막음'),
+  S('pothole',36.34812,127.37958,'2026-12-05'),
+  S('step',36.36012,127.38822,'2026-11-16','갑천변 진입 경사로 단차'),S('step',36.36026,127.38800,'2026-12-03'),
+  S('pothole',36.35628,127.37876,'2026-11-19'),S('pothole',36.35645,127.37858,'2026-12-12'),S('pothole',36.35633,127.37890,'2026-12-16'),
+  S('block',36.35018,127.38492,'2026-12-01'),
+  S('bike',36.34915,127.38318,'2026-11-06','인도 한복판에 2대'),S('bike',36.34932,127.38295,'2026-11-18'),
+  S('bike',36.34898,127.38331,'2026-12-04'),S('bike',36.34921,127.38342,'2026-12-15','보행자가 피해서 지나감'),
+  S('bike',36.35662,127.37648,'2026-11-22'),S('bike',36.35641,127.37661,'2026-12-07'),S('bike',36.35655,127.37631,'2026-12-13'),
+  S('bike',36.35368,127.38140,'2026-12-10'),S('bike',36.36105,127.38390,'2026-11-29')
+];
+
+/* ---------- 저장 ---------- */
+const KEY='tashuMap.reports.v1';
+const loadMine=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return[]}};
+const saveMine=a=>{try{localStorage.setItem(KEY,JSON.stringify(a));return true}catch(e){return false}};
+let mine=loadMine();
+const all=()=>SAMPLE.concat(mine);
+
+/* ---------- 계산 ---------- */
+const R=6371000,rad=x=>x*Math.PI/180;
+const dist=(a,b)=>{const dLa=rad(b[0]-a[0]),dLo=rad(b[1]-a[1]);const h=Math.sin(dLa/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+const nearest=(p,list,get)=>{let best=null,bd=1e12;for(const x of list){const d=dist(p,get(x));if(d<bd){bd=d;best=x}}return{item:best,d:bd}};
+const landmark=p=>nearest(p,LANDMARKS,l=>[l[1],l[2]]).item[0];
+function cluster(reports){
+  const cs=[];
+  for(const r of reports){
+    const kind=TYPES[r.type].kind,p=[r.lat,r.lng];
+    let c=cs.find(c=>c.kind===kind&&dist(c.at,p)<40);
+    if(!c){c={kind,items:[],at:p};cs.push(c)}
+    c.items.push(r);
+    c.at=[c.items.reduce((s,x)=>s+x.lat,0)/c.items.length,c.items.reduce((s,x)=>s+x.lng,0)/c.items.length];
+  }
+  for(const c of cs){
+    c.n=c.items.length;c.ok=c.n>=2;c.place=landmark(c.at)+' 부근';
+    const a=nearest(c.at,ACCIDENTS,x=>x.at);c.acc=a.d<=150?a.item:null;
+    const s=nearest(c.at,STATIONS,x=>x.at);c.stn=s.item;c.stnD=Math.round(s.d);
+    c.score=c.kind==='road'?c.n+(c.acc?3:0):c.n+(c.stnD>150?2:0);
+  }
+  return cs;
+}
+const ROAD=['#ffd166','#ffa94d','#ff6b2c','#e8431b','#b3261e'];
+const BIKE=['#d6c6f7','#a98be8','#7b4fd6','#5a33b4','#3f1d8c'];
+const col=c=>(c.kind==='road'?ROAD:BIKE)[Math.min(c.n,5)-1];
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const fmtD=d=>{const [y,m,dd]=d.split('-');return `${+m}월 ${+dd}일`};
+const today=()=>{const t=new Date();return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`};
+
+/* ---------- 지도 ---------- */
+const map=L.map('map',{zoomControl:false,attributionControl:true}).setView([36.3535,127.3815],15);
+L.control.zoom({position:'topright'}).addTo(map);
+map.zoomControl&&0;
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+document.querySelector('.leaflet-top.leaflet-right').style.marginTop='48px';
+
+const layers={route:L.layerGroup(),acc:L.layerGroup(),stn:L.layerGroup(),road:L.layerGroup(),bike:L.layerGroup()};
+const LAYER_INFO=[['road','도로 위험 제보','#ff6b2c'],['bike','방치 타슈','#7b4fd6'],['acc','사고잦은지점','#d62828'],['stn','타슈 거치대','#1d7a4a'],['route','자전거도로','#1f6feb']];
+const shown={road:1,bike:1,acc:1,stn:1,route:1};
+
+for(const r of ROUTES){
+  L.polyline(r.pts,{color:'#fff',weight:9,opacity:.9}).addTo(layers.route);
+  L.polyline(r.pts,{color:'#1f6feb',weight:5,opacity:.85}).bindTooltip(r.name+' (샘플)',{sticky:true}).addTo(layers.route);
+}
+for(const a of ACCIDENTS){
+  L.circle(a.at,{radius:150,color:'#d62828',weight:1,dashArray:'4 4',fillOpacity:.04}).addTo(layers.acc);
+  L.marker(a.at,{icon:L.divIcon({className:'',html:'<div class="acc-ic"><b>!</b></div>',iconSize:[26,26],iconAnchor:[13,13]})})
+   .bindPopup(`<div class="pp"><h3>${esc(a.name)}</h3><span class="tag acc">사고잦은지점</span><div style="margin-top:6px;color:#5d6b69">자전거 사고 ${a.n}건 (샘플 통계)<br>반경 150m 안의 제보 구간은 우선순위 +3점</div></div>`).addTo(layers.acc);
+}
+for(const s of STATIONS){
+  L.marker(s.at,{icon:L.divIcon({className:'',html:'<div class="stn">P</div>',iconSize:[22,22],iconAnchor:[11,11]})})
+   .bindPopup(`<div class="pp"><h3>${esc(s.name)}</h3><span class="tag" style="background:#dcf1e5;color:#1d7a4a">지정 거치대</span></div>`).addTo(layers.stn);
+}
+let clusterMarkers=[];
+function popupHtml(c){
+  const t=c.kind==='road'?'도로 위험 구간':'방치 타슈 지점';
+  const types=[...new Set(c.items.map(i=>TYPES[i.type].label))].join(', ');
+  const memos=c.items.filter(i=>i.memo).slice(-3).map(i=>`<li>${esc(i.memo)} <span style="opacity:.7">· ${fmtD(i.date)}</span></li>`).join('');
+  const photos=c.items.filter(i=>i.photo).slice(-4).map(i=>`<img src="${i.photo}" alt="제보 사진">`).join('');
+  return `<div class="pp"><h3>${esc(c.place)}</h3>
+    <span class="tag ${c.ok?'ok':'wait'}">${c.ok?'확정':'검토 중'}</span>${c.kind==='bike'?'<span class="tag pur">방치 타슈</span>':''}${c.acc?`<span class="tag acc">사고잦은지점</span>`:''}
+    <div style="margin-top:6px">${t} · 제보 <b>${c.n}건</b><br><span style="color:#5d6b69">${esc(types)}</span>
+    ${c.kind==='bike'?`<br>가장 가까운 거치대까지 <b>${c.stnD}m</b>`:''}
+    ${c.acc?`<br><span style="color:#b91c1c">${esc(c.acc.name)}와 겹침</span>`:''}</div>
+    ${memos?`<ul>${memos}</ul>`:''}${photos?`<div class="thumbs">${photos}</div>`:''}</div>`;
+}
+function drawReports(){
+  layers.road.clearLayers();layers.bike.clearLayers();clusterMarkers=[];
+  for(const c of cluster(all())){
+    const g=layers[c.kind],color=col(c);
+    L.circle(c.at,{radius:25+c.n*12,stroke:false,fillColor:color,fillOpacity:Math.min(.12+c.n*.05,.4),interactive:false}).addTo(g);
+    const m=L.circleMarker(c.at,{radius:Math.min(8+c.n*2,18),color:c.ok?'#fff':color,weight:c.ok?2.5:2,dashArray:c.ok?null:'3 3',fillColor:color,fillOpacity:c.ok?.95:.45})
+      .bindPopup(popupHtml(c)).addTo(g);
+    if(c.n>1)m.bindTooltip(String(c.n),{permanent:true,direction:'center',className:'cnt'});
+    clusterMarkers.push({c,m});
+  }
+}
+const st=document.createElement('style');st.textContent='.leaflet-tooltip.cnt{background:none;border:0;box-shadow:none;color:#fff;font-weight:800;font-size:12px;padding:0}.leaflet-tooltip.cnt::before{display:none}';document.head.appendChild(st);
+function applyLayers(){for(const k in layers){shown[k]?layers[k].addTo(map):map.removeLayer(layers[k])}}
+document.getElementById('chips').innerHTML=LAYER_INFO.map(([k,l,c])=>`<button class="chip" data-k="${k}"><i style="background:${c}"></i>${l}</button>`).join('');
+document.getElementById('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k;shown[k]=!shown[k];b.classList.toggle('off',!shown[k]);applyLayers()});
+drawReports();applyLayers();
+
+/* ---------- 화면 전환 ---------- */
+const views=['report','rank','about'];
+function go(v){
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  views.forEach(x=>document.getElementById('v-'+x).classList.toggle('on',x===v));
+  if(v==='map')setTimeout(()=>map.invalidateSize(),50);
+  if(v==='rank')renderRank();
+}
+document.getElementById('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)});
+const toast=t=>{const el=document.getElementById('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),2200)};
+
+/* ---------- 제보 ---------- */
+const form={type:null,lat:null,lng:null,photo:null};
+let tempMarker=null,picking=false;
+document.getElementById('typeOpts').innerHTML=Object.entries(TYPES).map(([k,t])=>`<button class="opt" type="button" data-t="${k}"><b>${t.label}</b><span>${t.desc}</span></button>`).join('');
+document.getElementById('typeOpts').addEventListener('click',e=>{const b=e.target.closest('.opt');if(!b)return;form.type=b.dataset.t;
+  document.querySelectorAll('.opt').forEach(o=>{o.classList.toggle('on',o===b);o.classList.toggle('pur',o===b&&form.type==='bike')});check()});
+function setLoc(lat,lng,how){
+  form.lat=lat;form.lng=lng;
+  if(tempMarker)map.removeLayer(tempMarker);
+  tempMarker=L.circleMarker([lat,lng],{radius:10,color:'#fff',weight:3,fillColor:'#17201f',fillOpacity:1}).addTo(map);
+  const el=document.getElementById('locInfo');el.className='locinfo ok';el.textContent=`${how}: ${landmark([lat,lng])} 부근 (${lat.toFixed(5)}, ${lng.toFixed(5)})`;check();
+}
+document.getElementById('btnPick').onclick=()=>{picking=true;go('map');document.getElementById('pickbar').classList.add('on')};
+document.getElementById('pickCancel').onclick=()=>{picking=false;document.getElementById('pickbar').classList.remove('on');go('report')};
+map.on('click',e=>{if(!picking)return;picking=false;document.getElementById('pickbar').classList.remove('on');setLoc(e.latlng.lat,e.latlng.lng,'지도에서 선택');go('report')});
+document.getElementById('btnGps').onclick=()=>{
+  if(!navigator.geolocation){toast('이 기기에서는 위치를 가져올 수 없어요. 지도에서 선택해 주세요.');return}
+  toast('현재 위치를 찾는 중…');
+  navigator.geolocation.getCurrentPosition(p=>{setLoc(p.coords.latitude,p.coords.longitude,'현재 위치');map.setView([p.coords.latitude,p.coords.longitude],16)},
+    ()=>toast('위치를 가져오지 못했어요. 지도에서 선택해 주세요.'),{enableHighAccuracy:true,timeout:8000});
+};
+document.getElementById('photo').addEventListener('change',e=>{
+  const f=e.target.files[0];if(!f)return;
+  const img=new Image(),url=URL.createObjectURL(f);
+  img.onload=()=>{const s=Math.min(1,480/Math.max(img.width,img.height));const cv=document.createElement('canvas');cv.width=img.width*s;cv.height=img.height*s;
+    cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);form.photo=cv.toDataURL('image/jpeg',.7);URL.revokeObjectURL(url);
+    document.getElementById('photoTxt').innerHTML=`<img src="${form.photo}" alt="선택한 사진"><span style="display:block;margin-top:6px;font-size:12px">다시 누르면 사진을 바꿀 수 있어요</span>`;check()};
+  img.src=url;
+});
+function check(){document.getElementById('submit').disabled=!(form.type&&form.lat!=null&&form.photo)}
+document.getElementById('submit').onclick=()=>{
+  const r={id:'m'+Date.now(),type:form.type,lat:form.lat,lng:form.lng,date:today(),memo:document.getElementById('memo').value.trim(),photo:form.photo};
+  mine.push(r);if(!saveMine(mine)){mine[mine.length-1].photo=null;saveMine(mine)}
+  drawReports();applyLayers();
+  const c=cluster(all()).find(c=>c.items.some(i=>i.id===r.id));
+  Object.assign(form,{type:null,lat:null,lng:null,photo:null});document.getElementById('memo').value='';document.getElementById('photo').value='';
+  document.querySelectorAll('.opt').forEach(o=>o.classList.remove('on','pur'));document.getElementById('photoTxt').textContent='눌러서 촬영 또는 사진 선택';
+  const li=document.getElementById('locInfo');li.className='locinfo';li.textContent='아직 위치를 선택하지 않았어요.';check();
+  if(tempMarker){map.removeLayer(tempMarker);tempMarker=null}
+  go('map');
+  if(c){map.setView(c.at,17);const hit=clusterMarkers.find(x=>x.c.items.some(i=>i.id===r.id));hit&&hit.m.openPopup()}
+  toast(c&&c.n>=2?`이 구간 제보가 ${c.n}건이 되어 '확정'됐어요`:'제보가 지도에 올라갔어요');
+};
+
+/* ---------- 우선순위 ---------- */
+let seg='road';
+const monthSel=document.getElementById('month');
+function months(){const s=new Set(all().map(r=>r.date.slice(0,7)));return[...s].sort().reverse()}
+function fillMonths(){const cur=monthSel.value||'all';monthSel.innerHTML='<option value="all">전체</option>'+months().map(m=>`<option value="${m}">${+m.slice(0,4)}년 ${+m.slice(5)}월</option>`).join('');monthSel.value=[...monthSel.options].some(o=>o.value===cur)?cur:'all'}
+monthSel.onchange=renderRank;
+document.getElementById('seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;seg=b.dataset.k;document.querySelectorAll('#seg button').forEach(x=>x.classList.toggle('on',x===b));renderRank()});
+function renderRank(){
+  fillMonths();
+  const m=monthSel.value,rs=all().filter(r=>m==='all'||r.date.startsWith(m));
+  const cs=cluster(rs).filter(c=>c.kind===seg).sort((a,b)=>b.score-a.score||b.n-a.n);
+  const ok=cs.filter(c=>c.ok).length,total=cs.reduce((s,c)=>s+c.n,0);
+  const third=seg==='road'?['사고잦은지점 겹침',cs.filter(c=>c.acc).length]:['거치대 150m 밖',cs.filter(c=>c.stnD>150).length];
+  document.getElementById('stat').innerHTML=`<div><b>${total}</b><small>제보 수</small></div><div><b>${ok}</b><small>확정 구간</small></div><div><b>${third[1]}</b><small>${third[0]}</small></div>`;
+  document.getElementById('formula').innerHTML=seg==='road'
+    ?'<b>점수 = 제보 수 + 사고잦은지점(150m 이내) 3점</b><br>시민이 느끼는 위험과 사고 통계가 겹치는 곳부터 정비합니다.'
+    :'<b>점수 = 제보 수 + 거치대에서 150m 넘게 떨어짐 2점</b><br>거치대에서 먼 곳에 방치가 몰리면 거치대 추가 배치를 우선 검토합니다.';
+  const pal=seg==='road'?ROAD:BIKE;
+  document.getElementById('rankList').innerHTML=cs.length?cs.map((c,i)=>`<div class="rank" data-i="${i}">
+    <div class="no" style="background:${i<3?pal[4-i]:'#9aa6a3'}">${i+1}</div>
+    <div class="body"><b>${esc(c.place)}</b><small>제보 ${c.n}건 · ${c.ok?'확정':'검토 중'}${seg==='road'?(c.acc?' · '+esc(c.acc.name):''):' · 거치대까지 '+c.stnD+'m'}</small></div>
+    <div class="sc"><b style="color:${pal[3]}">${c.score}</b><small>점</small></div></div>`).join(''):'<div class="note">이 기간에는 제보가 없어요.</div>';
+  document.getElementById('rankList').onclick=e=>{const el=e.target.closest('.rank');if(!el)return;const c=cs[+el.dataset.i];
+    shown[c.kind]=1;document.querySelector(`.chip[data-k="${c.kind}"]`).classList.remove('off');applyLayers();go('map');map.setView(c.at,17);
+    const hit=clusterMarkers.find(x=>dist(x.c.at,c.at)<5&&x.c.kind===c.kind);hit&&setTimeout(()=>hit.m.openPopup(),200)};
+}
+
+/* ---------- 초기화 ---------- */
+document.getElementById('reset').onclick=()=>{mine=[];saveMine(mine);drawReports();applyLayers();toast('내가 올린 제보를 지웠어요')};
+}
+</script>
+</body>
+</html>
