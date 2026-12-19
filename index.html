@@ -38,7 +38,7 @@ nav button.report b{color:var(--accent)}
 .legend{position:absolute;left:10px;bottom:14px;z-index:2;background:rgba(255,255,255,.95);border-radius:12px;padding:8px 10px;font-size:11.5px;box-shadow:0 1px 6px rgba(0,0,0,.12);line-height:1.6}
 .legend .row{display:flex;align-items:center;gap:6px}
 .legend .bar{width:80px;height:8px;border-radius:4px}
-.sample{position:absolute;right:10px;bottom:14px;z-index:2;background:rgba(15,61,62,.9);color:#fff;font-size:11px;border-radius:8px;padding:4px 8px}
+.sample{position:absolute;right:10px;bottom:14px;max-width:46%;text-align:right;z-index:2;background:rgba(15,61,62,.9);color:#fff;font-size:11px;border-radius:8px;padding:4px 8px}
 .pickbar{position:absolute;top:52px;left:10px;right:10px;z-index:4;background:var(--accent);color:#fff;border-radius:12px;padding:10px 12px;font-weight:700;display:none;align-items:center;justify-content:space-between;box-shadow:0 4px 14px rgba(0,0,0,.2)}
 .pickbar.on{display:flex}
 .pickbar button{background:#fff;color:var(--accent);border:0;border-radius:8px;padding:5px 10px;font-weight:700}
@@ -119,9 +119,10 @@ select{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;backgr
     <div class="legend">
       <div class="row"><span class="bar" style="background:linear-gradient(90deg,#ffd166,#ff6b2c,#b3261e)"></span>도로 위험 제보 적음→많음</div>
       <div class="row"><span class="bar" style="background:linear-gradient(90deg,#d6c6f7,#7b4fd6,#3f1d8c)"></span>방치 타슈 적음→많음</div>
+      <div class="row"><span style="display:inline-block;width:22px;border-top:4px solid #1f6feb"></span>전용도로 <span style="display:inline-block;width:22px;border-top:3px dashed #38a3ff;margin-left:6px"></span>겸용도로 <span style="display:inline-block;width:22px;border-top:3px solid #0a9d94;margin-left:6px"></span>전용차로</div>
       <div class="row" style="color:#5d6b69">점선 원 = 제보 1건(검토 중)</div>
     </div>
-    <div class="sample">샘플 데이터 · 시연용</div>
+    <div class="sample" id="roadStat">자전거도로 불러오는 중…</div>
 
     <!-- 제보 -->
     <section class="view" id="v-report">
@@ -181,7 +182,8 @@ select{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;backgr
         <h4>방치 타슈와 거치대</h4>
         <p style="margin:0;color:#3d4a48;font-size:14px">방치 타슈 제보마다 가장 가까운 거치대까지의 거리를 함께 보여줍니다. 거치대에서 먼 곳에 방치가 몰린다면, 단속보다 거치대 추가 배치가 먼저 필요하다는 근거가 됩니다.</p>
       </div>
-      <div class="note">지도 위 자전거도로·사고잦은지점·거치대·제보는 모두 시연을 위한 샘플 데이터이며 실제 위치·통계와 다릅니다. 내가 올린 제보는 이 기기에만 저장됩니다.</div>
+      <div class="note" id="roadInfo">자전거도로 데이터를 불러오는 중이에요.</div>
+      <div class="note">자전거도로는 OpenStreetMap의 실제 데이터입니다. 사고잦은지점·거치대·제보는 시연을 위한 샘플 데이터이며 실제 위치·통계와 다릅니다. 내가 올린 제보는 이 기기에만 저장됩니다.</div>
       <button class="btn sec" id="reset" style="width:100%">내가 올린 제보 지우기</button>
     </section>
   </main>
@@ -198,26 +200,74 @@ select{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;backgr
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 {
+/* ---------- 계산 ---------- */
+const R=6371000,rad=x=>x*Math.PI/180;
+const dist=(a,b)=>{const dLa=rad(b[0]-a[0]),dLo=rad(b[1]-a[1]);const h=Math.sin(dLa/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+const nearest=(p,list,get)=>{let best=null,bd=1e12;for(const x of list){const d=dist(p,get(x));if(d<bd){bd=d;best=x}}return{item:best,d:bd}};
+const today=()=>{const t=new Date();return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`};
+
+/* ---------- 자전거도로: 오픈스트리트맵 실제 데이터 ---------- */
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const QUERY=`[out:json][timeout:90];
+area["name"="대전광역시"]["admin_level"="4"]->.a;
+(
+  way["highway"="cycleway"](area.a);
+  way["highway"~"^(footway|path|pedestrian)$"]["bicycle"="designated"](area.a);
+  way["cycleway"~"^(lane|track|shared_lane|opposite_lane)$"](area.a);
+  way["cycleway:both"~"^(lane|track|shared_lane)$"](area.a);
+  way["cycleway:left"~"^(lane|track|shared_lane)$"](area.a);
+  way["cycleway:right"~"^(lane|track|shared_lane)$"](area.a);
+);
+out tags geom;`;
+const ROAD_STYLE={
+  excl:{color:'#1f6feb',weight:4,label:'자전거 전용도로'},
+  shared:{color:'#38a3ff',weight:3,dashArray:'7 5',label:'자전거·보행자 겸용도로'},
+  lane:{color:'#0a9d94',weight:3,label:'차도 위 자전거 전용차로·우선도로'}
+};
+function classify(t){
+  const h=t.highway||'';
+  if(h==='cycleway')return(t.foot==='designated'||t.foot==='yes'||t.segregated)?'shared':'excl';
+  if(['footway','path','pedestrian'].includes(h))return'shared';
+  return'lane';
+}
+const fromOverpass=j=>({updated:today(),source:'OpenStreetMap',roads:(j.elements||[]).filter(e=>e.type==='way'&&e.geometry&&e.geometry.length>1)
+  .map(e=>({t:classify(e.tags||{}),n:(e.tags||{}).name||'',c:e.geometry.map(g=>[+g.lat.toFixed(5),+g.lon.toFixed(5)])}))});
+
 /* ---------- 샘플 데이터 (시연용) ---------- */
-const ROUTES = [
-  {name:'대덕대로 자전거도로', pts:[[36.3420,127.3800],[36.3480,127.3795],[36.3524,127.3792],[36.3570,127.3787],[36.3625,127.3781]]},
-  {name:'둔산대로 자전거도로', pts:[[36.3532,127.3680],[36.3528,127.3740],[36.3525,127.3800],[36.3523,127.3860],[36.3520,127.3925]]},
-  {name:'시청로 자전거도로', pts:[[36.3440,127.3851],[36.3500,127.3849],[36.3523,127.3848],[36.3565,127.3845]]},
-  {name:'갑천변 자전거길', pts:[[36.3665,127.3700],[36.3652,127.3760],[36.3632,127.3820],[36.3602,127.3880],[36.3572,127.3935]]}
-];
-const ACCIDENTS = [
-  {name:'둔산 교차로 A', at:[36.3524,127.3793], n:9},
-  {name:'시청 앞 교차로 B', at:[36.3523,127.3849], n:6},
-  {name:'대덕대로 남측 교차로 C', at:[36.3480,127.3796], n:4},
-  {name:'갑천변 진입부 D', at:[36.3602,127.3880], n:3}
-];
-const STATIONS = [
-  [36.3510,127.3778],[36.3536,127.3812],[36.3500,127.3862],[36.3556,127.3852],
-  [36.3470,127.3812],[36.3592,127.3792],[36.3546,127.3742],[36.3622,127.3862]
-].map((at,i)=>({id:i+1,name:'타슈 거치대 '+(i+1),at}));
 const LANDMARKS = [
-  ['대전시청',36.3504,127.3845],['정부대전청사',36.3594,127.3786],['타임월드',36.3519,127.3784],
-  ['갑천변',36.3640,127.3800],['둔산동 상가',36.3540,127.3765],['샘머리공원',36.3555,127.3880],['탄방역',36.3478,127.3840]
+  ['대전시청',36.3504,127.3845],['정부대전청사',36.3594,127.3786],['타임월드',36.3519,127.3784],['샘머리공원',36.3555,127.3880],
+  ['탄방역',36.3478,127.3840],['한밭수목원',36.3687,127.3885],['엑스포과학공원',36.3755,127.3870],['카이스트',36.3720,127.3620],
+  ['충남대학교',36.3690,127.3460],['유성온천역',36.3537,127.3415],['노은역',36.3740,127.3180],['도안신도시',36.3160,127.3460],
+  ['관저동',36.2990,127.3360],['서대전역',36.3225,127.4040],['중구청',36.3256,127.4210],['중앙로역',36.3290,127.4270],
+  ['대전역',36.3324,127.4345],['동구청',36.3119,127.4547],['대덕구청',36.3466,127.4156],['신탄진역',36.4523,127.4290],['갑천변',36.3640,127.3800]
+];
+const landmark=p=>nearest(p,LANDMARKS,l=>[l[1],l[2]]).item[0];
+const ACCIDENTS = [
+  [36.3524,127.3793,9],[36.3523,127.3849,6],[36.3537,127.3418,7],[36.3672,127.3452,5],[36.3685,127.3872,4],
+  [36.3322,127.4332,6],[36.3291,127.4262,3],[36.3160,127.3462,4],[36.3227,127.4036,3],[36.4520,127.4295,2],[36.3602,127.3880,3]
+].map(([la,ln,n])=>({at:[la,ln],n,name:landmark([la,ln])+' 인근 교차로'}));
+const STATIONS = LANDMARKS.flatMap(([,la,ln],i)=>[[la+.0012,ln+.0010],[la-.0009,ln+.0016]].slice(0,i%3===0?1:2))
+  .map((at,i)=>({id:i+1,name:'타슈 거치대 '+(i+1),at}));
+const OFF=[[0,0],[.00012,.00008],[-.0001,.00011],[.00006,-.00013],[-.00012,-.00006],[.00014,-.00002],[-.00004,.00015],[.00009,.00013]];
+let sid=0;
+const C=(types,la,ln,dates,memos=[])=>dates.map((d,i)=>({id:'s'+(++sid),type:types[i%types.length],lat:la+OFF[i%8][0],lng:ln+OFF[i%8][1],date:d,memo:memos[i]||'',sample:true}));
+const SAMPLE = [
+  ...C(['pothole','step'],36.3524,127.3794,['2026-11-04','2026-11-12','2026-11-21','2026-12-02','2026-12-09','2026-12-14'],['교차로 진입부 균열','보도턱이 높아 핸들이 꺾임','','비 온 뒤 물웅덩이']),
+  ...C(['step','pothole','block'],36.3523,127.3848,['2026-11-08','2026-11-27','2026-12-11'],['횡단도 연결부 단차','','공사 안내판이 도로를 막음']),
+  ...C(['step','pothole'],36.3674,127.3450,['2026-11-10','2026-11-25','2026-12-06','2026-12-15'],['정문 앞 보도턱','통학 시간에 보행자와 겹침']),
+  ...C(['pothole'],36.3539,127.3420,['2026-11-14','2026-12-03','2026-12-17'],['노면이 울퉁불퉁함']),
+  ...C(['step'],36.3162,127.3458,['2026-11-20','2026-12-08'],['자전거도로가 끊겨 차도로 내려가야 함']),
+  ...C(['step','pothole'],36.3602,127.3880,['2026-11-16','2026-12-03'],['갑천변 진입 경사로 단차']),
+  ...C(['pothole','block'],36.3230,127.4033,['2026-11-30','2026-12-12']),
+  ...C(['pothole'],36.3292,127.4265,['2026-12-05']),
+  ...C(['block'],36.4518,127.4290,['2026-12-01'],['적치물로 통행 불가']),
+  ...C(['bike'],36.3678,127.3900,['2026-11-07','2026-11-15','2026-11-29','2026-12-06','2026-12-13'],['주말 밤 출구 앞에 여러 대','','보행로를 막고 있음']),
+  ...C(['bike'],36.3491,127.3832,['2026-11-06','2026-11-18','2026-12-04','2026-12-15'],['인도 한복판에 2대','','','보행자가 피해서 지나감']),
+  ...C(['bike'],36.3330,127.4352,['2026-11-22','2026-12-07','2026-12-13'],['역 출구 앞 점자블록 위']),
+  ...C(['bike'],36.3660,127.3470,['2026-11-19','2026-12-10','2026-12-16']),
+  ...C(['bike'],36.3550,127.3400,['2026-11-26','2026-12-09']),
+  ...C(['bike'],36.3745,127.3190,['2026-12-02']),
+  ...C(['bike'],36.3537,127.3814,['2026-12-10'])
 ];
 const TYPES = {
   pothole:{label:'노면 파손',desc:'갈라짐·포트홀',kind:'road'},
@@ -225,22 +275,6 @@ const TYPES = {
   block:{label:'통행 장애물',desc:'시설물·적치물',kind:'road'},
   bike:{label:'방치 타슈',desc:'거치대 밖 무단 방치',kind:'bike'}
 };
-const S = (t,lat,lng,d,memo='')=>({id:'s'+Math.random().toString(36).slice(2,8),type:t,lat,lng,date:d,memo,sample:true});
-const SAMPLE = [
-  S('pothole',36.35252,127.37945,'2026-11-04','교차로 진입부 균열'),S('step',36.35228,127.37918,'2026-11-12','보도턱이 높아 핸들이 꺾임'),
-  S('pothole',36.35261,127.37908,'2026-11-21'),S('pothole',36.35236,127.37952,'2026-12-02','비 온 뒤 물웅덩이'),
-  S('step',36.35244,127.37931,'2026-12-09'),S('pothole',36.35219,127.37939,'2026-12-14'),
-  S('step',36.35238,127.38478,'2026-11-08','횡단도 연결부 단차'),S('pothole',36.35215,127.38502,'2026-11-27'),
-  S('block',36.35252,127.38466,'2026-12-11','공사 안내판이 도로를 막음'),
-  S('pothole',36.34812,127.37958,'2026-12-05'),
-  S('step',36.36012,127.38822,'2026-11-16','갑천변 진입 경사로 단차'),S('step',36.36026,127.38800,'2026-12-03'),
-  S('pothole',36.35628,127.37876,'2026-11-19'),S('pothole',36.35645,127.37858,'2026-12-12'),S('pothole',36.35633,127.37890,'2026-12-16'),
-  S('block',36.35018,127.38492,'2026-12-01'),
-  S('bike',36.34915,127.38318,'2026-11-06','인도 한복판에 2대'),S('bike',36.34932,127.38295,'2026-11-18'),
-  S('bike',36.34898,127.38331,'2026-12-04'),S('bike',36.34921,127.38342,'2026-12-15','보행자가 피해서 지나감'),
-  S('bike',36.35662,127.37648,'2026-11-22'),S('bike',36.35641,127.37661,'2026-12-07'),S('bike',36.35655,127.37631,'2026-12-13'),
-  S('bike',36.35368,127.38140,'2026-12-10'),S('bike',36.36105,127.38390,'2026-11-29')
-];
 
 /* ---------- 저장 ---------- */
 const KEY='tashuMap.reports.v1';
@@ -249,11 +283,6 @@ const saveMine=a=>{try{localStorage.setItem(KEY,JSON.stringify(a));return true}c
 let mine=loadMine();
 const all=()=>SAMPLE.concat(mine);
 
-/* ---------- 계산 ---------- */
-const R=6371000,rad=x=>x*Math.PI/180;
-const dist=(a,b)=>{const dLa=rad(b[0]-a[0]),dLo=rad(b[1]-a[1]);const h=Math.sin(dLa/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
-const nearest=(p,list,get)=>{let best=null,bd=1e12;for(const x of list){const d=dist(p,get(x));if(d<bd){bd=d;best=x}}return{item:best,d:bd}};
-const landmark=p=>nearest(p,LANDMARKS,l=>[l[1],l[2]]).item[0];
 function cluster(reports){
   const cs=[];
   for(const r of reports){
@@ -276,12 +305,11 @@ const BIKE=['#d6c6f7','#a98be8','#7b4fd6','#5a33b4','#3f1d8c'];
 const col=c=>(c.kind==='road'?ROAD:BIKE)[Math.min(c.n,5)-1];
 const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const fmtD=d=>{const [y,m,dd]=d.split('-');return `${+m}월 ${+dd}일`};
-const today=()=>{const t=new Date();return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`};
 
 /* ---------- 지도 ---------- */
-const map=L.map('map',{zoomControl:false,attributionControl:true}).setView([36.3535,127.3815],15);
+const DJ=L.latLngBounds([36.18,127.24],[36.51,127.57]);
+const map=L.map('map',{zoomControl:false,attributionControl:true,preferCanvas:true,minZoom:11,maxBounds:DJ.pad(.3)}).setView([36.3450,127.3900],12);
 L.control.zoom({position:'topright'}).addTo(map);
-map.zoomControl&&0;
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
 document.querySelector('.leaflet-top.leaflet-right').style.marginTop='48px';
 
@@ -289,9 +317,28 @@ const layers={route:L.layerGroup(),acc:L.layerGroup(),stn:L.layerGroup(),road:L.
 const LAYER_INFO=[['road','도로 위험 제보','#ff6b2c'],['bike','방치 타슈','#7b4fd6'],['acc','사고잦은지점','#d62828'],['stn','타슈 거치대','#1d7a4a'],['route','자전거도로','#1f6feb']];
 const shown={road:1,bike:1,acc:1,stn:1,route:1};
 
-for(const r of ROUTES){
-  L.polyline(r.pts,{color:'#fff',weight:9,opacity:.9}).addTo(layers.route);
-  L.polyline(r.pts,{color:'#1f6feb',weight:5,opacity:.85}).bindTooltip(r.name+' (샘플)',{sticky:true}).addTo(layers.route);
+const roadStat=document.getElementById('roadStat'),roadInfo=document.getElementById('roadInfo');
+function drawRoads(d){
+  layers.route.clearLayers();const km={excl:0,shared:0,lane:0};
+  for(const r of d.roads){const st=ROAD_STYLE[r.t]||ROAD_STYLE.lane;
+    L.polyline(r.c,{color:st.color,weight:st.weight,dashArray:st.dashArray||null,opacity:.85}).bindTooltip((r.n?r.n+' · ':'')+st.label,{sticky:true}).addTo(layers.route);
+    for(let i=1;i<r.c.length;i++)km[r.t]+=dist(r.c[i-1],r.c[i])/1000;}
+  const f=x=>x.toFixed(1);
+  roadStat.textContent='자전거도로: OpenStreetMap 실제 데이터 · 제보·통계는 샘플';
+  roadInfo.innerHTML=`지도에 표시된 대전 자전거도로 (OpenStreetMap, ${esc(d.updated)} 기준)<br><b>전용도로 ${f(km.excl)}km · 겸용도로 ${f(km.shared)}km · 전용차로·우선도로 ${f(km.lane)}km</b><br>대전시 공식 자전거도로 노선과는 일부 다를 수 있습니다.`;
+}
+const RKEY='tashuMap.roads.v1';
+async function loadRoads(){
+  try{const r=await fetch('data/bike-roads.json',{cache:'no-cache'});if(r.ok){const d=await r.json();if(d.roads&&d.roads.length)return drawRoads(d)}}catch(e){}
+  try{const c=JSON.parse(localStorage.getItem(RKEY));if(c&&c.roads&&Date.now()-c.saved<30*864e5)return drawRoads(c)}catch(e){}
+  roadStat.textContent='자전거도로 불러오는 중… (처음 한 번 10~30초)';
+  for(const url of OVERPASS){
+    try{const r=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(QUERY),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if(!r.ok)continue;const d=fromOverpass(await r.json());if(!d.roads.length)continue;
+      try{localStorage.setItem(RKEY,JSON.stringify({...d,saved:Date.now()}))}catch(e){}
+      return drawRoads(d)}catch(e){}
+  }
+  roadStat.textContent='자전거도로를 불러오지 못했어요 · 새로고침해 주세요';
 }
 for(const a of ACCIDENTS){
   L.circle(a.at,{radius:150,color:'#d62828',weight:1,dashArray:'4 4',fillOpacity:.04}).addTo(layers.acc);
@@ -330,7 +377,7 @@ const st=document.createElement('style');st.textContent='.leaflet-tooltip.cnt{ba
 function applyLayers(){for(const k in layers){shown[k]?layers[k].addTo(map):map.removeLayer(layers[k])}}
 document.getElementById('chips').innerHTML=LAYER_INFO.map(([k,l,c])=>`<button class="chip" data-k="${k}"><i style="background:${c}"></i>${l}</button>`).join('');
 document.getElementById('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k;shown[k]=!shown[k];b.classList.toggle('off',!shown[k]);applyLayers()});
-drawReports();applyLayers();
+drawReports();applyLayers();loadRoads();
 
 /* ---------- 화면 전환 ---------- */
 const views=['report','rank','about'];
