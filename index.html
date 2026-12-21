@@ -38,7 +38,7 @@ nav button.report b{color:var(--accent)}
 .legend{position:absolute;left:10px;bottom:14px;z-index:2;background:rgba(255,255,255,.95);border-radius:12px;padding:8px 10px;font-size:11.5px;box-shadow:0 1px 6px rgba(0,0,0,.12);line-height:1.6}
 .legend .row{display:flex;align-items:center;gap:6px}
 .legend .bar{width:80px;height:8px;border-radius:4px}
-.sample{position:absolute;right:10px;bottom:14px;max-width:46%;text-align:right;z-index:2;background:rgba(15,61,62,.9);color:#fff;font-size:11px;border-radius:8px;padding:4px 8px}
+.sample{position:absolute;left:10px;top:54px;max-width:62%;z-index:2;background:rgba(15,61,62,.9);color:#fff;font-size:11px;border-radius:8px;padding:4px 8px}
 .pickbar{position:absolute;top:52px;left:10px;right:10px;z-index:4;background:var(--accent);color:#fff;border-radius:12px;padding:10px 12px;font-weight:700;display:none;align-items:center;justify-content:space-between;box-shadow:0 4px 14px rgba(0,0,0,.2)}
 .pickbar.on{display:flex}
 .pickbar button{background:#fff;color:var(--accent);border:0;border-radius:8px;padding:5px 10px;font-weight:700}
@@ -351,7 +351,7 @@ function drawRoads(d){
     L.polyline(groups[t],{renderer:RND,color:st.color,weight:st.weight,opacity:.9,smoothFactor:1.5,interactive:false}).addTo(layers.route)}
   const f=x=>x.toFixed(1);
   const off=d.source!=='OpenStreetMap';
-  roadStat.textContent=(off?'자전거도로: 국토지리정보원 공식 데이터':'자전거도로: OpenStreetMap 데이터')+' · 제보·통계는 샘플';
+  roadStat.textContent=(off?'자전거도로: 국토지리정보원 공식 데이터':'자전거도로: OpenStreetMap 데이터')+' · 제보는 샘플';
   const tot=km.excl+km.shared+km.lane+km.prio,extra=km.lane+km.prio>0.05?` · 전용차로·우선도로 ${f(km.lane+km.prio)}km`:'';
   roadInfo.innerHTML=`지도에 표시된 대전 자전거도로 총 <b>${f(tot)}km</b><br>전용도로 ${f(km.excl)}km · 자전거·보행자 겸용도로 ${f(km.shared)}km${extra}<br><span style="opacity:.8">출처: ${esc(d.source)} (${esc(d.updated)} 기준)</span>`;
 }
